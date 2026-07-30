@@ -1,0 +1,77 @@
+[
+  {
+    "name": "hacker news",
+    "url": "https://hnrss.org/newest",
+    "output": "hacker-news.xml"
+  },
+  {
+    "name": "Global Voices",
+    "url": "https://globalvoices.org/feed/",
+    "output": "global-voices.xml"
+  },
+  {
+    "name": "Electronic Frontier Foundation",
+    "url": "https://www.eff.org/rss/updates.xml",
+    "output": "eff.xml"
+  },
+  {
+    "name": "Creative Commons Open Source Blog",
+    "url": "https://opensource.creativecommons.org/blog/feed.xml",
+    "output": "creative-commons-opensource.xml"
+  },
+  {
+    "name": "NASA News Releases",
+    "url": "https://www.nasa.gov/news-release/feed/",
+    "output": "nasa-news.xml"
+  },
+  {
+    "name": "NIST News",
+    "url": "https://www.nist.gov/news-events/news/rss.xml",
+    "output": "nist-news.xml"
+  },
+  {
+    "name": "NIST Cybersecurity",
+    "url": "https://www.nist.gov/news-events/cybersecurity/rss.xml",
+    "output": "nist-cybersecurity.xml"
+  },
+  {
+    "name": "NIST Information Technology",
+    "url": "https://www.nist.gov/news-events/information%20technology/rss.xml",
+    "output": "nist-it.xml"
+  },
+  {
+    "name": "NIST Taking Measure Blog",
+    "url": "https://www.nist.gov/blogs/taking-measure/rss.xml",
+    "output": "nist-taking-measure.xml"
+  },
+  {
+    "name": "National Science Foundation News",
+    "url": "https://www.nsf.gov/rss/rss_www_news.xml",
+    "output": "nsf-news.xml"
+  },
+  {
+    "name": "FTC Press Releases",
+    "url": "https://www.ftc.gov/feeds/press-release.xml",
+    "output": "ftc-news.xml"
+  },
+  {
+    "name": "Federal Reserve Press Releases",
+    "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+    "output": "federal-reserve.xml"
+  },
+  {
+    "name": "NIBIB News",
+    "url": "https://www.nibib.nih.gov/rss",
+    "output": "nibib-news.xml"
+  },
+  {
+    "name": "U.S. Department of Justice Press Releases",
+    "url": "https://www.justice.gov/news/rss?m=1&type=press_release",
+    "output": "doj-news.xml"
+  },
+  {
+    "name": "SEC Press Releases",
+    "url": "https://www.sec.gov/news/pressreleases.rss",
+    "output": "sec-news.xml"
+  }
+]

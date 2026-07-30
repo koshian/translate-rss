@@ -1,0 +1,27 @@
+{
+  "name": "translate-rss",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "translate": "node --import tsx src/cli.ts translate",
+    "deploy": "node --import tsx src/cli.ts deploy",
+    "update": "node --import tsx src/cli.ts update",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.1",
+    "feed": "^5.1.0",
+    "rss-parser": "^3.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.1.0",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.26.1"
+  }
+}

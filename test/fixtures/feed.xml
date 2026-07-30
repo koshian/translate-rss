@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Fixture News</title>
+    <link>https://news.example/</link>
+    <description>Fixture feed</description>
+    <item>
+      <title>Company &amp; product launch</title>
+      <link>https://news.example/articles/1</link>
+      <guid isPermaLink="false">article-1</guid>
+      <description><![CDATA[<p>A <strong>new product</strong> launched.</p>]]></description>
+      <pubDate>Tue, 28 Jul 2026 03:00:00 GMT</pubDate>
+      <category>Technology</category>
+    </item>
+  </channel>
+</rss>
