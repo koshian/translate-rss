@@ -17,19 +17,23 @@ function positiveInteger(name: string, fallback: number): number {
   return value;
 }
 
-async function preflightAndTranslate(): Promise<boolean> {
+async function preflightAndTranslate(): Promise<{
+  ollamaAvailable: boolean;
+  failedFeeds: number;
+}> {
   console.log("Checking Ollama availability...");
   if (!await isOllamaAvailable(host)) {
     console.log("Ollama is unavailable. Skipping this update.");
-    return false;
+    return { ollamaAvailable: false, failedFeeds: 0 };
   }
-  await translateFeeds({
+  const result = await translateFeeds({
     host,
     model,
     fetchTimeoutMs: positiveInteger("RSS_FETCH_TIMEOUT_MS", 60_000),
-    translationTimeoutMs: positiveInteger("OLLAMA_TRANSLATION_TIMEOUT_MS", 120_000)
+    translationTimeoutMs: positiveInteger("OLLAMA_TRANSLATION_TIMEOUT_MS", 120_000),
+    maxItemsPerFeed: positiveInteger("MAX_ITEMS_PER_FEED", 50)
   });
-  return true;
+  return { ollamaAvailable: true, failedFeeds: result.failedFeeds };
 }
 
 async function deploy(): Promise<void> {
@@ -52,11 +56,18 @@ async function deploy(): Promise<void> {
 
 async function main(): Promise<void> {
   if (command === "translate") {
-    await preflightAndTranslate();
+    const result = await preflightAndTranslate();
+    if (result.failedFeeds > 0) process.exitCode = 1;
   } else if (command === "deploy") {
     await deploy();
   } else if (command === "update") {
-    if (await preflightAndTranslate()) await deploy();
+    const result = await preflightAndTranslate();
+    if (result.ollamaAvailable) {
+      if (result.failedFeeds > 0) {
+        console.warn("Some feeds failed, but aggregates are valid. Continuing deployment.");
+      }
+      await deploy();
+    }
   } else {
     throw new Error("Usage: npm run translate | npm run deploy | npm run update");
   }

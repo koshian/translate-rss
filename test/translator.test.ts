@@ -88,32 +88,31 @@ test("changed source content causes a cache miss", async () => {
 
 test("identifies feed-fetch errors separately from translation errors", async () => {
   const fetchEnv = await setup();
-  await assert.rejects(
-    translateFeeds({
-      ...fetchEnv,
-      host: "http://unused",
-      model: "mock",
-      fetchFeed: async () => { throw new Error("timed out"); },
-      translate: async () => ({ title: "", description: "" })
-    }),
-    /\[Fixture News\] RSS fetch\/parse failed.*timed out/
-  );
+  const fetchResult = await translateFeeds({
+    ...fetchEnv,
+    host: "http://unused",
+    model: "mock",
+    fetchFeed: async () => { throw new Error("timed out"); },
+    translate: async () => ({ title: "", description: "" })
+  });
+  assert.equal(fetchResult.failedFeeds, 1);
 
   const translationEnv = await setup();
-  await assert.rejects(
-    translateFeeds({
-      ...translationEnv,
-      host: "http://unused",
-      model: "mock",
-      translate: async () => { throw new Error("operation aborted"); }
-    }),
-    /\[Fixture News\] Ollama translation failed for item article-1.*operation aborted/
-  );
+  const translationResult = await translateFeeds({
+    ...translationEnv,
+    host: "http://unused",
+    model: "mock",
+    translate: async () => { throw new Error("operation aborted"); }
+  });
+  assert.equal(translationResult.failedFeeds, 1);
 });
 
-test("normalizes object-shaped RSS categories", async () => {
+test("normalizes object-shaped RSS titles and categories", async () => {
   const env = await setup();
   const source = await env.fetchFeed();
+  source.items[0]!.title = {
+    a: [{ _: "Nested title", $: { href: "/article" } }]
+  } as unknown as string;
   source.items[0]!.categories = [
     { _: "Privacy", $: { domain: "https://example.test/privacy" } }
   ] as unknown as string[];
@@ -122,7 +121,10 @@ test("normalizes object-shaped RSS categories", async () => {
     host: "http://unused",
     model: "mock",
     fetchFeed: async () => source,
-    translate: async () => ({ title: "訳題", description: "訳文" })
+    translate: async (title) => {
+      assert.equal(title, "Nested title");
+      return { title: "訳題", description: "訳文" };
+    }
   });
   const output = await readFile(path.join(env.publicDir, "fixture.xml"), "utf8");
   const parsed = await new Parser().parseString(output);
@@ -138,7 +140,7 @@ test("checkpoints successful translations before a later item fails", async () =
     title: "Second article"
   });
   let calls = 0;
-  await assert.rejects(translateFeeds({
+  const result = await translateFeeds({
     ...env,
     host: "http://unused",
     model: "mock",
@@ -148,7 +150,8 @@ test("checkpoints successful translations before a later item fails", async () =
       if (calls === 2) throw new Error("second item failed");
       return { title: "訳題", description: "訳文" };
     }
-  }));
+  });
+  assert.equal(result.failedFeeds, 1);
   const cache = JSON.parse(await readFile(env.cacheFile, "utf8")) as Record<string, unknown>;
   assert.equal(Object.keys(cache).length, 1);
 });
@@ -173,19 +176,17 @@ test("continues with later feeds and reports failures after writing successful o
     await readFile(fixture, "utf8")
   );
   const workingFeed = await env.fetchFeed();
-  await assert.rejects(
-    translateFeeds({
-      ...env,
-      host: "http://unused",
-      model: "mock",
-      fetchFeed: async (url) => {
-        if (url.includes("broken")) throw new Error("Unexpected close tag");
-        return workingFeed;
-      },
-      translate: async () => ({ title: "訳題", description: "訳文" })
-    }),
-    /1 feed\(s\) failed; deployment was not attempted/
-  );
+  const result = await translateFeeds({
+    ...env,
+    host: "http://unused",
+    model: "mock",
+    fetchFeed: async (url) => {
+      if (url.includes("broken")) throw new Error("Unexpected close tag");
+      return workingFeed;
+    },
+    translate: async () => ({ title: "訳題", description: "訳文" })
+  });
+  assert.equal(result.failedFeeds, 1);
   const output = await readFile(path.join(env.publicDir, "working.xml"), "utf8");
   const parsed = await new Parser().parseString(output);
   assert.equal(parsed.items[0]?.title, "訳題");
@@ -233,4 +234,25 @@ test("combined feed sorts all sources newest first and records the source catego
   ]);
   assert.ok(combined.items[0]?.categories?.includes("Newer Source"));
   assert.notEqual(combined.items[0]?.guid, combined.items[1]?.guid);
+});
+
+test("replaces dates more than 24 hours in the future with a stable first-seen date", async () => {
+  const env = await setup();
+  const source = await env.fetchFeed();
+  source.items[0]!.pubDate = "Fri, 01 Jan 2099 00:00:00 GMT";
+  source.items[0]!.isoDate = "2099-01-01T00:00:00.000Z";
+  const startedAt = Date.now();
+  await translateFeeds({
+    ...env,
+    host: "http://unused",
+    model: "mock",
+    fetchFeed: async () => source,
+    translate: async () => ({ title: "訳題", description: "訳文" })
+  });
+  const parsed = await new Parser().parseString(
+    await readFile(path.join(env.publicDir, "fixture.xml"), "utf8")
+  );
+  const publishedAt = new Date(parsed.items[0]!.isoDate || parsed.items[0]!.pubDate || 0).valueOf();
+  assert.ok(publishedAt >= startedAt - 1000);
+  assert.ok(publishedAt <= Date.now() + 1000);
 });

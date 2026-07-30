@@ -23,6 +23,7 @@ OLLAMA_HOST=http://localhost:11434
 OLLAMA_MODEL=gemma3:12b
 OLLAMA_TRANSLATION_TIMEOUT_MS=120000
 RSS_FETCH_TIMEOUT_MS=60000
+MAX_ITEMS_PER_FEED=50
 CLOUDFLARE_ACCOUNT_ID=
 CLOUDFLARE_API_TOKEN=
 CLOUDFLARE_PAGES_PROJECT=
@@ -57,13 +58,17 @@ npm run translate
 リンクを一覧表示します。
 
 同じGUID（なければURL等）かつタイトル・概要が同じ記事は `.cache/translations.json` の翻訳を再利用します。概要中のHTMLは構造破損を避けるためプレーンテキスト化します。
+24時間を超える未来の公開日時は、イベント開催日などが `pubDate` に設定されたものとみなし、
+キャッシュに記録された初回翻訳日時へ置き換えます。
 
 RSS取得のタイムアウトは `RSS_FETCH_TIMEOUT_MS`、1記事のOllama翻訳のタイムアウトは
 `OLLAMA_TRANSLATION_TIMEOUT_MS` でミリ秒単位に調整できます。エラーにはフィード取得・Ollama翻訳・
 RSS生成のどの段階で失敗したかが表示されます。
+1フィードから処理する最大記事数は `MAX_ITEMS_PER_FEED` で指定し、既定値は50件です。
 
 個別フィードが取得・解析・翻訳・生成に失敗した場合、そのフィードの既存RSSは維持して後続フィードの
-処理を続けます。最後に終了コード1となり、`npm run update` では一部失敗時のdeployを行いません。
+処理を続けます。`npm run translate` は警告を出して終了コード1となります。`npm run update` は、
+既存の個別RSSを含めた統合フィードとindexの生成に成功していれば、警告付きでdeployを続行します。
 
 Ollamaが停止中または数秒以内に応答しない場合は、フィード取得・キャッシュ更新・RSS更新をせず、成功終了します。
 

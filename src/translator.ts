@@ -24,6 +24,7 @@ interface TranslatedItem {
   original: ParsedItem;
   itemId: string;
   translated: Translation;
+  publishedDate?: Date;
 }
 
 interface CombinedItem extends TranslatedItem {
@@ -40,6 +41,7 @@ export interface TranslateOptions {
   model: string;
   fetchTimeoutMs?: number;
   translationTimeoutMs?: number;
+  maxItemsPerFeed?: number;
   fetchFeed?: (url: string) => Promise<ParsedFeed>;
   translate?: (title: string, description: string) => Promise<Translation>;
 }
@@ -65,8 +67,23 @@ function categoryName(value: unknown): string | undefined {
   return undefined;
 }
 
-function plainText(value: string): string {
-  return value
+function textValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.map(textValue).filter(Boolean).join(" ");
+  if (typeof value === "object" && value !== null) {
+    if ("_" in value) return textValue(value._);
+    return Object.entries(value)
+      .filter(([key]) => key !== "$")
+      .map(([, child]) => textValue(child))
+      .filter(Boolean)
+      .join(" ");
+  }
+  return "";
+}
+
+function plainText(value: unknown): string {
+  return textValue(value)
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
@@ -99,6 +116,24 @@ function rssDate(item: ParsedItem): Date | undefined {
   return Number.isNaN(date.valueOf()) ? undefined : date;
 }
 
+function safePublishedDate(
+  item: ParsedItem,
+  firstTranslatedAt: string,
+  feedName: string,
+  itemId: string
+): Date | undefined {
+  const date = rssDate(item);
+  if (!date) return undefined;
+  const futureToleranceMs = 24 * 60 * 60 * 1000;
+  if (date.valueOf() <= Date.now() + futureToleranceMs) return date;
+  const fallback = new Date(firstTranslatedAt);
+  console.warn(
+    `[${feedName}] Future date for item ${itemId} (${date.toISOString()}); ` +
+    `using first-seen date ${fallback.toISOString()}`
+  );
+  return fallback;
+}
+
 function addFeedItem(
   feed: Feed,
   item: TranslatedItem,
@@ -117,7 +152,7 @@ function addFeedItem(
     link: original.link || siteLink,
     description: translated.description,
     content: translated.description,
-    date: rssDate(original) || new Date(0),
+    date: item.publishedDate || rssDate(original) || new Date(0),
     author: (original.creator || original.author)
       ? [{ name: original.creator || original.author || "" }]
       : undefined,
@@ -264,7 +299,9 @@ async function buildAggregatesFromPublic(
   };
 }
 
-export async function translateFeeds(options: TranslateOptions): Promise<void> {
+export async function translateFeeds(
+  options: TranslateOptions
+): Promise<{ failedFeeds: number }> {
   if (!options.model) throw new Error("OLLAMA_MODEL is required");
   const configs = await readFeedConfig(options.configFile);
   const cacheFile = options.cacheFile || ".cache/translations.json";
@@ -272,6 +309,7 @@ export async function translateFeeds(options: TranslateOptions): Promise<void> {
   const cache = await readCache(cacheFile);
   const fetchTimeoutMs = options.fetchTimeoutMs ?? 60_000;
   const translationTimeoutMs = options.translationTimeoutMs ?? 120_000;
+  const maxItemsPerFeed = options.maxItemsPerFeed ?? 50;
   const parser = new Parser<Record<string, never>, ParsedItem>({ timeout: fetchTimeoutMs });
   const fetchFeed = options.fetchFeed || ((url: string) => parser.parseURL(url));
   const translateItem = options.translate ||
@@ -300,10 +338,17 @@ export async function translateFeeds(options: TranslateOptions): Promise<void> {
         );
       }
       console.log(`[${config.name}] Fetched and parsed ${source.items.length} items`);
-      const translatedItems: Array<{ original: ParsedItem; itemId: string; translated: Translation }> = [];
+      const sourceItems = source.items.slice(0, maxItemsPerFeed);
+      if (source.items.length > sourceItems.length) {
+        console.log(
+          `[${config.name}] Processing the first ${sourceItems.length} items ` +
+          `(MAX_ITEMS_PER_FEED=${maxItemsPerFeed})`
+        );
+      }
+      const translatedItems: TranslatedItem[] = [];
       let hits = 0;
       let translatedCount = 0;
-      for (const item of source.items) {
+      for (const item of sourceItems) {
         const itemId = stableId(item);
         const originalTitle = plainText(item.title || "");
         const originalDescription = plainText(item.contentSnippet || item.content || item.summary || "");
@@ -319,7 +364,7 @@ export async function translateFeeds(options: TranslateOptions): Promise<void> {
           translated = { title: cached.translatedTitle, description: cached.translatedDescription };
         } else {
           console.log(
-            `[${config.name}] Translating ${translatedItems.length + 1}/${source.items.length}: ` +
+            `[${config.name}] Translating ${translatedItems.length + 1}/${sourceItems.length}: ` +
             `${shortLabel(originalTitle || itemId)} (timeout: ${translationTimeoutMs}ms)`
           );
           try {
@@ -344,7 +389,14 @@ export async function translateFeeds(options: TranslateOptions): Promise<void> {
           await atomicWrite(cacheFile, `${JSON.stringify(cache, null, 2)}\n`);
           translatedCount++;
         }
-        translatedItems.push({ original: item, itemId, translated });
+        const entry = cache[key];
+        if (!entry) throw new Error(`Translation cache entry missing after translation: ${itemId}`);
+        translatedItems.push({
+          original: item,
+          itemId,
+          translated,
+          publishedDate: safePublishedDate(item, entry.translatedAt, config.name, itemId)
+        });
       }
       let xml: string;
       try {
@@ -358,14 +410,19 @@ export async function translateFeeds(options: TranslateOptions): Promise<void> {
       const output = path.join(publicDir, config.output);
       generated.push({
         name: config.name,
-        itemCount: source.items.length,
+        itemCount: sourceItems.length,
         hits,
         translatedCount,
         output,
         xml
       });
     } catch (error) {
-      const feedError = error instanceof Error ? error : new Error(String(error));
+      const rawError = error instanceof Error ? error : new Error(String(error));
+      const feedError = rawError.message.startsWith(`[${config.name}]`)
+        ? rawError
+        : new Error(`[${config.name}] Processing failed: ${rawError.message}`, {
+            cause: rawError
+          });
       feedErrors.push(feedError);
       console.error(`${feedError.message}`);
       console.error(`[${config.name}] Skipping this feed; continuing with the remaining feeds.`);
@@ -397,10 +454,10 @@ export async function translateFeeds(options: TranslateOptions): Promise<void> {
     });
   }
   if (feedErrors.length > 0) {
-    throw new AggregateError(
-      feedErrors,
-      `${feedErrors.length} feed(s) failed; deployment was not attempted:\n` +
+    console.warn(
+      `${feedErrors.length} feed(s) failed; aggregates were generated from available files:\n` +
       feedErrors.map((error) => `- ${error.message}`).join("\n")
     );
   }
+  return { failedFeeds: feedErrors.length };
 }
